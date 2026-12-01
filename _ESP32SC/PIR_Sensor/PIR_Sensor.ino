@@ -1,23 +1,33 @@
-const int led = 5; // Led positive terminal to the digital pin 9.              
-const int sensor = D0; // signal pin of sensor to digital pin 5.                         
-int val = LOW;                 
+const int LED_PIN = 5;
+const int PIR_PIN = 4;
+int pirValue = LOW;
+unsigned long lastPrint = 0;
+const unsigned long printDelay = 500;
 
-void  setup() { // Void setup is ran only once after each powerup or reset of the Arduino  board.
+void  setup() {
   Serial.begin(9600); 
-  pinMode(led, OUTPUT); // Led is determined as an output here.    
-  pinMode(sensor, INPUT); // PIR motion sensor is determined is an input here. 
-  delay(60000);
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(PIR_PIN, INPUT);
 }
 
-void loop(){ // Void loop is ran over and  over and consists of the main program.
-  val = digitalRead(sensor);   
-  Serial.println(val);
-  // if  (val == HIGH) {           
-  //   digitalWrite(led, HIGH);   
-  //   delay(500);  // Delay of led is 500             
-  // } 
-  // else {
-  //     digitalWrite(led, LOW);
-  //     delay(500);               
-  // }
+void loop(){
+    pirValue = digitalRead(PIR_PIN);
+    digitalWrite(LED_PIN, pirValue);
+
+  if (millis() - lastPrint > printDelay) {
+    if (pirValue == HIGH) {
+      Serial.println("MOVEMENT DETECTED");
+    }
+    else if (pirValue == LOW) {
+      Serial.println("no movement detected");
+    }
+    lastPrint = millis();
+  }
 }
+
+
+
+
+
+
+
