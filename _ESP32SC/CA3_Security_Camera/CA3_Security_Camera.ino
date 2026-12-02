@@ -1,38 +1,19 @@
-//Open up the ESP32 > WEbCameraServer example
-//Replace the main sketch.ino with this
-
-
-///
 #include <Arduino.h>
 #include "esp_camera.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
-// ===========================
-// Select camera model in board_config.h
-// (uncomment CAMERA_MODEL_XIAO_ESP32S3 there)
-// ===========================
 #include "board_config.h"
 
-// ===========================
-// WiFi credentials
-// ===========================
+// CHANGE: your Wi-Fi details (2.4 GHz only)
 const char *ssid = "ms";
 const char *password = "matthews";
 
-// ===========================
-// Upload settings
-// ===========================
-// Use http:// for a PC on your network, https:// for a public host
-//const char *uploadUrl = "http://192.168.1.50:5000/upload";
-// const char *uploadURL = "https://freshfruit.eu.pythonanywhere.com/upload";
-// const char *apiKey = "jpPythonUpload";
-const char *uploadURL = "";
-const char *apiKey = "";
-// ===========================
-// Button settings
-// ===========================
-#define BUTTON_PIN 1  // D0 on the XIAO ESP32S3
+// CHANGE: your server address and the key set in server.py
+const char *uploadUrl = "https://matthewseymour.pythonanywhere.com/upload";
+const char *apiKey = "matthew-api-key";
+
+#define BUTTON_PIN 1   // D0 on the XIAO ESP32S3
 const unsigned long DEBOUNCE_MS = 50;
 int lastReading = HIGH;
 int buttonState = HIGH;
@@ -40,7 +21,7 @@ unsigned long lastChange = 0;
 
 bool cameraReady = false;
 
-void startCameraServer();
+// void startCameraServer();
 void setupLedFlash();
 
 // Sends one JPEG frame to the server. Returns true on HTTP 200.
@@ -50,11 +31,14 @@ bool uploadFrame(camera_fb_t *fb) {
     return false;
   }
 
+  Serial.printf("Free heap: %u bytes, free PSRAM: %u bytes\n",
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+
   WiFiClientSecure client;
-  client.setInsecure();  // skips certificate checking, acceptable for a hobby project
+  client.setInsecure();   // no certificate check, for learning only
 
   HTTPClient http;
-  http.begin(client, uploadURL);
+  http.begin(client, uploadUrl);
   http.setTimeout(20000);
   http.addHeader("Content-Type", "image/jpeg");
   http.addHeader("X-Api-Key", apiKey);
@@ -67,7 +51,15 @@ bool uploadFrame(camera_fb_t *fb) {
 
 // Switches to a larger size, captures, uploads, then restores the stream size.
 void takePhoto() {
+  if (!cameraReady) {
+    Serial.println("Camera not ready");
+    return;
+  }
   sensor_t *s = esp_camera_sensor_get();
+  if (!s) {
+    Serial.println("No sensor object");
+    return;
+  }
 
   s->set_framesize(s, FRAMESIZE_UXGA);
   delay(200);
@@ -82,9 +74,9 @@ void takePhoto() {
   if (!fb) {
     Serial.println("Capture failed");
   } else {
-    Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, fb->len);
-    // uploadFrame(fb); // Commented this out for now to stop photos from uploading to the website. 
-    esp_camera_fb_return(fb);  // always return the buffer
+    Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
+    uploadFrame(fb);
+    esp_camera_fb_return(fb);   // always return the buffer
   }
 
   s->set_framesize(s, FRAMESIZE_QVGA);
@@ -130,6 +122,7 @@ void setup() {
     config.fb_count = 2;
     config.grab_mode = CAMERA_GRAB_LATEST;
   } else {
+    Serial.println("PSRAM not found: set Tools, PSRAM, OPI PSRAM");
     config.frame_size = FRAMESIZE_SVGA;
     config.fb_location = CAMERA_FB_IN_DRAM;
   }
@@ -142,14 +135,16 @@ void setup() {
   cameraReady = true;
 
   sensor_t *s = esp_camera_sensor_get();
-  // OV3660 starts flipped vertically and slightly oversaturated
-  if (s->id.PID == OV3660_PID) {
-    s->set_vflip(s, 1);
-    s->set_brightness(s, 1);
-    s->set_saturation(s, -2);
+  if (s) {
+    Serial.printf("Sensor PID: 0x%x\n", s->id.PID);
+    // The OV3660 starts flipped vertically and slightly oversaturated
+    if (s->id.PID == OV3660_PID) {
+      s->set_vflip(s, 1);
+      s->set_brightness(s, 1);
+      s->set_saturation(s, -2);
+    }
+    s->set_framesize(s, FRAMESIZE_QVGA);   // faster initial stream
   }
-  // Lower frame size for a faster initial stream
-  s->set_framesize(s, FRAMESIZE_QVGA);
 
 #if defined(LED_GPIO_NUM)
   setupLedFlash();
@@ -166,7 +161,7 @@ void setup() {
   Serial.println("");
   Serial.println("WiFi connected");
 
-  startCameraServer();
+  // startCameraServer();
 
   Serial.print("Camera Ready! Use 'http://");
   Serial.print(WiFi.localIP());
@@ -188,7 +183,7 @@ void loop() {
   }
   if ((millis() - lastChange) > DEBOUNCE_MS && reading != buttonState) {
     buttonState = reading;
-    if (buttonState == LOW) {  // pressed (INPUT_PULLUP reads LOW)
+    if (buttonState == LOW) {   // pressed (INPUT_PULLUP reads LOW)
       takePhoto();
     }
   }

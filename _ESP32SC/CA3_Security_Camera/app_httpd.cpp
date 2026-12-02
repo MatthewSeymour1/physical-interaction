@@ -840,7 +840,7 @@ void startCameraServer() {
   config.ctrl_port += 1;
   log_i("Starting stream server on port: '%u'", config.server_port);
   if (httpd_start(&stream_httpd, &config) == ESP_OK) {
-    // httpd_register_uri_handler(stream_httpd, &stream_uri); // Commented out to stop the camera from live streaming. 
+    httpd_register_uri_handler(stream_httpd, &stream_uri); // Commented out to stop the camera from live streaming. 
   }
 }
 
