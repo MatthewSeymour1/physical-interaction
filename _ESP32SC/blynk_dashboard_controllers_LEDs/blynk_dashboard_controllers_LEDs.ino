@@ -1,13 +1,13 @@
 #define BLYNK_TEMPLATE_ID   "TMPL4Sf_QP176"
-#define BLYNK_TEMPLATE_NAME "Quickstart Device"
-#define BLYNK_AUTH_TOKEN    "KRy1U10O3Qt42O-rHJHIjwBzNmngynQT"
+#define BLYNK_TEMPLATE_NAME "Security Camera"
+#define BLYNK_AUTH_TOKEN    "ukbYzm1ccR76Twx5MPHn2LaaxBD2VoHp"
 #define BLYNK_PRINT Serial
 
 #include <WiFi.h>
 #include <BlynkSimpleEsp32_SSL.h>
 
-char ssid[] = "Kate ";
-char pass[] = "matthew0033";
+char ssid[] = "ms";
+char pass[] = "matthews";
 
 const int LED_PINS[3] = { D1, D4, D5 };
 

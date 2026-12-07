@@ -6,8 +6,9 @@
 
 /* Fill-in information from Blynk Device Info here */
 #define BLYNK_TEMPLATE_ID           "TMPL4Sf_QP176"
-#define BLYNK_TEMPLATE_NAME         "Quickstart Template"
-#define BLYNK_AUTH_TOKEN            "KRy1U10O3Qt42O-rHJHIjwBzNmngynQT"
+#define BLYNK_TEMPLATE_NAME         "Security Camera"
+#define BLYNK_AUTH_TOKEN            "ukbYzm1ccR76Twx5MPHn2LaaxBD2VoHp"
+
 
 /* Comment this out to disable prints and save space */
 #define BLYNK_PRINT Serial
@@ -19,8 +20,8 @@
 
 // Your WiFi credentials.
 // Set password to "" for open networks.
-char ssid[] = "Kate ";
-char pass[] = "matthew0033";
+char ssid[] = "ms";
+char pass[] = "matthews";
 
 BlynkTimer timer;
 
