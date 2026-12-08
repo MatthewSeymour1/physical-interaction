@@ -27,30 +27,21 @@ int lastReading = HIGH;
 int buttonState = HIGH;
 unsigned long lastChange = 0;
 
-const int imageUploadsLength = 5;
-String uploadedImageURLs[imageUploadsLength];
-void addUploadedImageURL(String url) {
-  for (int i = imageUploadsLength - 1; i > 0; i--) {
-    uploadedImageURLs[i] = uploadedImageURLs[i - 1];
-  }
-  uploadedImageURLs[0] = url;
-}
+int galleryIndexToReplace = 0;
+const int galleryLength = 20;
 
 bool cameraReady = false;
 
 BLYNK_WRITE(V0) {
   bool blynkButtonValue = param.asInt();
   // Blynk.virtualWrite(V1, blynkButtonValue);   // V1: LED widget shows 1 while the sequence runs
-  digitalWrite(LED_PIN, blynkButtonValue);
+  // digitalWrite(LED_PIN, blynkButtonValue); // Moved into the takePhoto function.
   if (blynkButtonValue) {
     takePhoto();
   }
   Blynk.virtualWrite(V0, false);
   // Blynk.virtualWrite(V1, false);
 }
-
-// void startCameraServer();
-void setupLedFlash();
 
 // Sends one JPEG frame to the server. Returns true on HTTP 200.
 bool uploadFrame(camera_fb_t *fb) {
@@ -76,8 +67,13 @@ bool uploadFrame(camera_fb_t *fb) {
   if (code == 200) {
     String uploadedImageURL = http.getString();   // "OK" for now, later the photo URL
     Serial.println(uploadedImageURL);
-    addUploadedImageURL(uploadedImageURL);
-    Blynk.setProperty(SECURITY_CAMERA_IMAGE_VPIN, "urls", uploadedImageURLs[0], uploadedImageURLs[1], uploadedImageURLs[2], uploadedImageURLs[3], uploadedImageURLs[4]);
+    Blynk.setProperty(SECURITY_CAMERA_IMAGE_VPIN, "url", galleryIndexToReplace, uploadedImageURL);
+    if (galleryIndexToReplace >= galleryLength - 1) {
+      galleryIndexToReplace = 0;
+    }
+    else {
+      galleryIndexToReplace = galleryIndexToReplace + 1;
+    }
   }
   http.end();
   return code == 200;
@@ -94,6 +90,9 @@ void takePhoto() {
     Serial.println("No sensor object");
     return;
   }
+
+  // Turn on the LED. 
+  digitalWrite(LED_PIN, HIGH);
 
   s->set_framesize(s, FRAMESIZE_UXGA);
   delay(200);
@@ -114,6 +113,7 @@ void takePhoto() {
   }
 
   s->set_framesize(s, FRAMESIZE_QVGA);
+  digitalWrite(LED_PIN, LOW);
 }
 
 void setup() {
@@ -121,6 +121,7 @@ void setup() {
   Serial.setDebugOutput(true);
   Serial.println();
 
+  pinMode(LED_PIN, OUTPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
 
   camera_config_t config;
@@ -180,10 +181,6 @@ void setup() {
     s->set_framesize(s, FRAMESIZE_QVGA);   // faster initial stream
   }
 
-#if defined(LED_GPIO_NUM)
-  setupLedFlash();
-#endif
-
   WiFi.begin(ssid, password);
   WiFi.setSleep(false);
 
@@ -196,8 +193,6 @@ void setup() {
   Serial.println("WiFi connected");
   Blynk.config(BLYNK_AUTH_TOKEN);
   Blynk.connect();
-
-  // startCameraServer();
 
   Serial.print("Camera Ready! Use 'http://");
   Serial.print(WiFi.localIP());
