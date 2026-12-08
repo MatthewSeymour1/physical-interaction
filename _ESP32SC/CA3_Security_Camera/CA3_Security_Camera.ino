@@ -1,6 +1,12 @@
+#define BLYNK_TEMPLATE_ID   "TMPL4Sf_QP176"
+#define BLYNK_TEMPLATE_NAME "Security Camera"
+#define BLYNK_AUTH_TOKEN    "ukbYzm1ccR76Twx5MPHn2LaaxBD2VoHp"
+#define BLYNK_PRINT Serial
+
 #include <Arduino.h>
 #include "esp_camera.h"
 #include <WiFi.h>
+#include <BlynkSimpleEsp32_SSL.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include "board_config.h"
@@ -14,12 +20,34 @@ const char *uploadUrl = "https://matthewseymour.pythonanywhere.com/upload";
 const char *apiKey = "matthew-api-key";
 
 #define BUTTON_PIN 1   // D0 on the XIAO ESP32S3
+const int SECURITY_CAMERA_IMAGE_VPIN = V6;
+const int LED_PIN = 5;
 const unsigned long DEBOUNCE_MS = 50;
 int lastReading = HIGH;
 int buttonState = HIGH;
 unsigned long lastChange = 0;
 
+const int imageUploadsLength = 5;
+String uploadedImageURLs[imageUploadsLength];
+void addUploadedImageURL(String url) {
+  for (int i = imageUploadsLength - 1; i > 0; i--) {
+    uploadedImageURLs[i] = uploadedImageURLs[i - 1];
+  }
+  uploadedImageURLs[0] = url;
+}
+
 bool cameraReady = false;
+
+BLYNK_WRITE(V0) {
+  bool blynkButtonValue = param.asInt();
+  // Blynk.virtualWrite(V1, blynkButtonValue);   // V1: LED widget shows 1 while the sequence runs
+  digitalWrite(LED_PIN, blynkButtonValue);
+  if (blynkButtonValue) {
+    takePhoto();
+  }
+  Blynk.virtualWrite(V0, false);
+  // Blynk.virtualWrite(V1, false);
+}
 
 // void startCameraServer();
 void setupLedFlash();
@@ -45,6 +73,12 @@ bool uploadFrame(camera_fb_t *fb) {
 
   int code = http.POST(fb->buf, fb->len);
   Serial.printf("Upload response: %d\n", code);
+  if (code == 200) {
+    String uploadedImageURL = http.getString();   // "OK" for now, later the photo URL
+    Serial.println(uploadedImageURL);
+    addUploadedImageURL(uploadedImageURL);
+    Blynk.setProperty(SECURITY_CAMERA_IMAGE_VPIN, "urls", uploadedImageURLs[0], uploadedImageURLs[1], uploadedImageURLs[2], uploadedImageURLs[3], uploadedImageURLs[4]);
+  }
   http.end();
   return code == 200;
 }
@@ -160,6 +194,8 @@ void setup() {
   }
   Serial.println("");
   Serial.println("WiFi connected");
+  Blynk.config(BLYNK_AUTH_TOKEN);
+  Blynk.connect();
 
   // startCameraServer();
 
@@ -174,6 +210,7 @@ void loop() {
     delay(1000);
     return;
   }
+  Blynk.run();
 
   // Debounced button handling
   int reading = digitalRead(BUTTON_PIN);
