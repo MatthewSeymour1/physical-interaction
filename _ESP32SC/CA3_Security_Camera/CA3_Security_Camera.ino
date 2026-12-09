@@ -80,7 +80,7 @@ bool uploadFrame(camera_fb_t *fb) {
   int code = http.POST(fb->buf, fb->len);
   Serial.printf("Upload response: %d\n", code);
   if (code == 200) {
-    String uploadedImageURL = http.getString();   // "OK" for now, later the photo URL
+    String uploadedImageURL = http.getString();
     Serial.println(uploadedImageURL);
     Blynk.setProperty(SECURITY_CAMERA_IMAGE_VPIN, "url", galleryIndexToReplace, uploadedImageURL);
     Blynk.setProperty(MOST_RECENT_IMAGE_VPIN, "url", 0, uploadedImageURL);
@@ -96,7 +96,7 @@ bool uploadFrame(camera_fb_t *fb) {
   return code == 200;
 }
 
-// Switches to a larger size, captures, uploads, then restores the stream size.
+// Switches to a larger size, captures, uploads, then switches back to the smaller frame size. 
 void takePhoto() {
   if (!cameraReady) {
     Serial.println("Camera not ready");
@@ -207,7 +207,7 @@ void setup() {
       s->set_brightness(s, 1);
       s->set_saturation(s, -2);
     }
-    s->set_framesize(s, FRAMESIZE_QVGA);   // faster initial stream
+    s->set_framesize(s, FRAMESIZE_QVGA); // Smaller frame size while idle, to reduce heat. 
   }
 
   WiFi.begin(ssid, password);
@@ -223,10 +223,7 @@ void setup() {
   Blynk.config(BLYNK_AUTH_TOKEN);
   Blynk.connect();
 
-  Serial.print("Camera Ready! Use 'http://");
-  Serial.print(WiFi.localIP());
-  Serial.println("' to view the stream");
-  Serial.println("Press the button on D0 to capture and upload a photo");
+  Serial.println("Camera Ready! Press the button on D0 to capture and upload a photo");
 }
 
 void loop() {
