@@ -10,6 +10,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include "board_config.h"
+#include <Preferences.h>
 
 // CHANGE: your Wi-Fi details (2.4 GHz only)
 const char *ssid = "ms";
@@ -21,26 +22,38 @@ const char *apiKey = "matthew-api-key";
 
 #define BUTTON_PIN 1   // D0 on the XIAO ESP32S3
 const int SECURITY_CAMERA_IMAGE_VPIN = V6;
+const int MOST_RECENT_IMAGE_VPIN = V7;
+const int CAMERA_BUTTON_VPIN = V0;
+const int LED_WIDGET_VPIN = V1;
 const int LED_PIN = 5;
-const unsigned long DEBOUNCE_MS = 50;
+const unsigned long buttonDebounceDelay = 50;
 int lastReading = HIGH;
 int buttonState = HIGH;
 unsigned long lastChange = 0;
+unsigned long lastPhotoUploaded = 0;
+const unsigned long uploadCooldown = 2000;   // 2 seconds
 
 int galleryIndexToReplace = 0;
+Preferences prefs;
 const int galleryLength = 20;
 
 bool cameraReady = false;
 
-BLYNK_WRITE(V0) {
+BLYNK_WRITE(V0) { // V0 is CAMERA_BUTTON_VPIN
   bool blynkButtonValue = param.asInt();
-  // Blynk.virtualWrite(V1, blynkButtonValue);   // V1: LED widget shows 1 while the sequence runs
-  // digitalWrite(LED_PIN, blynkButtonValue); // Moved into the takePhoto function.
-  if (blynkButtonValue) {
+  if (blynkButtonValue && millis() - lastPhotoUploaded > uploadCooldown) {
     takePhoto();
   }
-  Blynk.virtualWrite(V0, false);
-  // Blynk.virtualWrite(V1, false);
+  else {
+    Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
+  }
+}
+
+BLYNK_CONNECTED() {
+  digitalWrite(LED_PIN, LOW);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
 }
 
 // Sends one JPEG frame to the server. Returns true on HTTP 200.
@@ -68,12 +81,14 @@ bool uploadFrame(camera_fb_t *fb) {
     String uploadedImageURL = http.getString();   // "OK" for now, later the photo URL
     Serial.println(uploadedImageURL);
     Blynk.setProperty(SECURITY_CAMERA_IMAGE_VPIN, "url", galleryIndexToReplace, uploadedImageURL);
+    Blynk.setProperty(MOST_RECENT_IMAGE_VPIN, "url", 0, uploadedImageURL);
     if (galleryIndexToReplace >= galleryLength - 1) {
       galleryIndexToReplace = 0;
     }
     else {
       galleryIndexToReplace = galleryIndexToReplace + 1;
     }
+    prefs.putInt("galleryIndex", galleryIndexToReplace); 
   }
   http.end();
   return code == 200;
@@ -91,8 +106,11 @@ void takePhoto() {
     return;
   }
 
-  // Turn on the LED. 
+  // Toggle the dashboard widgets and the LED.
   digitalWrite(LED_PIN, HIGH);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, true);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, true);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", true);
 
   s->set_framesize(s, FRAMESIZE_UXGA);
   delay(200);
@@ -113,13 +131,21 @@ void takePhoto() {
   }
 
   s->set_framesize(s, FRAMESIZE_QVGA);
+
+  // Toggle the dashboard widgets and the LED.
   digitalWrite(LED_PIN, LOW);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
+  lastPhotoUploaded = millis();
 }
 
 void setup() {
   Serial.begin(115200);
   Serial.setDebugOutput(true);
   Serial.println();
+  prefs.begin("camera", false);
+  galleryIndexToReplace = prefs.getInt("galleryIndex", 0);
 
   pinMode(LED_PIN, OUTPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
@@ -213,7 +239,7 @@ void loop() {
     lastChange = millis();
     lastReading = reading;
   }
-  if ((millis() - lastChange) > DEBOUNCE_MS && reading != buttonState) {
+  if ((millis() - lastChange) > buttonDebounceDelay && reading != buttonState) {
     buttonState = reading;
     if (buttonState == LOW) {   // pressed (INPUT_PULLUP reads LOW)
       takePhoto();
