@@ -26,10 +26,12 @@ const int MOST_RECENT_IMAGE_VPIN = V7;
 const int CAMERA_BUTTON_VPIN = V0;
 const int LED_WIDGET_VPIN = V1;
 const int LED_PIN = 5;
+const int PIR_PIN = 3;
+int pirValue = LOW;
 const unsigned long buttonDebounceDelay = 50;
-int lastReading = HIGH;
-int buttonState = HIGH;
-unsigned long lastChange = 0;
+int lastButtonReading = HIGH;
+int buttonValue = HIGH;
+unsigned long lastButtonChange = 0;
 unsigned long lastPhotoUploaded = 0;
 const unsigned long uploadCooldown = 2000;   // 2 seconds
 
@@ -148,6 +150,7 @@ void setup() {
   galleryIndexToReplace = prefs.getInt("galleryIndex", 0);
 
   pinMode(LED_PIN, OUTPUT);
+  pinMode(PIR_PIN, INPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
 
   camera_config_t config;
@@ -233,17 +236,24 @@ void loop() {
   }
   Blynk.run();
 
+  pirValue = digitalRead(PIR_PIN);
+
   // Debounced button handling
-  int reading = digitalRead(BUTTON_PIN);
-  if (reading != lastReading) {
-    lastChange = millis();
-    lastReading = reading;
+  int buttonReading = digitalRead(BUTTON_PIN);
+  if (buttonReading != lastButtonReading) {
+    lastButtonChange = millis();
+    lastButtonReading = buttonReading;
   }
-  if ((millis() - lastChange) > buttonDebounceDelay && reading != buttonState) {
-    buttonState = reading;
-    if (buttonState == LOW) {   // pressed (INPUT_PULLUP reads LOW)
+  if (millis() - lastButtonChange > buttonDebounceDelay && buttonReading != buttonValue) {
+    buttonValue = buttonReading;
+    if (buttonValue == LOW && millis() - lastPhotoUploaded > uploadCooldown) {   // pressed (INPUT_PULLUP reads LOW)
       takePhoto();
+      Blynk.logEvent("movement_detected_uploaded_photo");
     }
+  }
+  else if (pirValue && millis() - lastPhotoUploaded > uploadCooldown) {
+    takePhoto();
+    Blynk.logEvent("movement_detected_uploaded_photo");
   }
   delay(5);
 }
