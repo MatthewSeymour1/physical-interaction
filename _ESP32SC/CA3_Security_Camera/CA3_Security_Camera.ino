@@ -12,133 +12,28 @@
 #include <Wire.h>
 
 U8X8_SSD1306_128X64_NONAME_HW_I2C u8x8(/* reset=*/ U8X8_PIN_NONE, /* clock=*/ SCL, /* data=*/ SDA );   // OLEDs without Reset of the Display
+Preferences prefs;
 
-// define BUTTON_PIN 1   // D0 on the XIAO ESP32S3
-const int SECURITY_CAMERA_IMAGE_VPIN = V6;
-const int MOST_RECENT_IMAGE_VPIN = V7;
+// The OLED display uses GPIO pins 5 and 6.
 const int CAMERA_BUTTON_VPIN = V0;
 const int LED_WIDGET_VPIN = V1;
-const int LED_PIN = 4;
+const int SECURITY_CAMERA_IMAGE_VPIN = V6;
+const int MOST_RECENT_IMAGE_VPIN = V7;
+
 const int BUTTON_PIN = 1;
+const int LED_PIN = 2;
 const int PIR_PIN = 3;
+const int BUZZER_PIN = 4;
+
 const unsigned long buttonDebounceDelay = 50;
-int lastButtonReading = HIGH;
-int buttonValue = HIGH;
+const unsigned long uploadCooldown = 2000;
 unsigned long lastButtonChange = 0;
 unsigned long lastPhotoUploaded = 0;
-const unsigned long uploadCooldown = 2000;   // 2 seconds
-
+int lastButtonReading = HIGH;
+int buttonValue = HIGH;
 int galleryIndexToReplace = 0;
-Preferences prefs;
 const int galleryLength = 20;
-
 bool cameraReady = false;
-
-BLYNK_WRITE(V0) { // V0 is CAMERA_BUTTON_VPIN
-  bool blynkButtonValue = param.asInt();
-  if (blynkButtonValue && millis() - lastPhotoUploaded > uploadCooldown) {
-    takePhoto();
-  }
-  else {
-    Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
-  }
-}
-
-BLYNK_CONNECTED() {
-  digitalWrite(LED_PIN, LOW);
-  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
-  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
-  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
-}
-
-// Sends one JPEG frame to the server. Returns true on HTTP 200.
-bool uploadFrame(camera_fb_t *fb) {
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("WiFi not connected");
-    return false;
-  }
-
-  Serial.printf("Free heap: %u bytes, free PSRAM: %u bytes\n",
-                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
-
-  WiFiClientSecure client;
-  client.setInsecure();   // no certificate check, for learning only
-
-  HTTPClient http;
-  http.begin(client, UPLOAD_URL);
-  http.setTimeout(20000);
-  http.addHeader("Content-Type", "image/jpeg");
-  http.addHeader("X-Api-Key", API_KEY);
-
-  int code = http.POST(fb->buf, fb->len);
-  Serial.printf("Upload response: %d\n", code);
-  if (code == 200) {
-    String uploadedImageURL = http.getString();
-    Serial.println(uploadedImageURL);
-    Blynk.setProperty(SECURITY_CAMERA_IMAGE_VPIN, "url", galleryIndexToReplace, uploadedImageURL);
-    Blynk.setProperty(MOST_RECENT_IMAGE_VPIN, "url", 0, uploadedImageURL);
-    if (galleryIndexToReplace >= galleryLength - 1) {
-      galleryIndexToReplace = 0;
-    }
-    else {
-      galleryIndexToReplace = galleryIndexToReplace + 1;
-    }
-    prefs.putInt("galleryIndex", galleryIndexToReplace); 
-  }
-  http.end();
-  return code == 200;
-}
-
-// Switches to a larger size, captures, uploads, then switches back to the smaller frame size. 
-void takePhoto() {
-  if (!cameraReady) {
-    Serial.println("Camera not ready");
-    return;
-  }
-  sensor_t *s = esp_camera_sensor_get();
-  if (!s) {
-    Serial.println("No sensor object");
-    return;
-  }
-
-  // Toggle the dashboard widgets and the LED.
-  digitalWrite(LED_PIN, HIGH);
-  Blynk.virtualWrite(LED_WIDGET_VPIN, true);
-  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, true);
-  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", true);
-
-  s->set_framesize(s, FRAMESIZE_UXGA);
-  delay(200);
-
-  // Discard stale frames left over from the old resolution
-  for (int i = 0; i < 2; i++) {
-    camera_fb_t *old = esp_camera_fb_get();
-    if (old) esp_camera_fb_return(old);
-  }
-
-  camera_fb_t *fb = esp_camera_fb_get();
-  if (!fb) {
-    Serial.println("Capture failed");
-  } else {
-    Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
-    u8x8.clear();
-    u8x8.setCursor(4, 3);
-    u8x8.println("Uploading");
-    u8x8.setCursor(4, 4);
-    u8x8.println("Photo...");
-    uploadFrame(fb);
-    esp_camera_fb_return(fb);   // always return the buffer
-  }
-
-  s->set_framesize(s, FRAMESIZE_QVGA);
-
-  // Toggle the dashboard widgets and the LED.
-  digitalWrite(LED_PIN, LOW);
-  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
-  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
-  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
-  lastPhotoUploaded = millis();
-}
 
 void setup() {
   Serial.begin(115200);
@@ -284,3 +179,119 @@ void loop() {
   }
   delay(5);
 }
+
+BLYNK_WRITE(V0) { // V0 is CAMERA_BUTTON_VPIN
+  bool blynkButtonValue = param.asInt();
+  if (blynkButtonValue && millis() - lastPhotoUploaded > uploadCooldown) {
+    takePhoto();
+  }
+  else {
+    Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
+  }
+}
+
+BLYNK_CONNECTED() {
+  digitalWrite(LED_PIN, LOW);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
+}
+
+// Sends one JPEG frame to the server. Returns true on HTTP 200.
+bool uploadFrame(camera_fb_t *fb) {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("WiFi not connected");
+    return false;
+  }
+
+  Serial.printf("Free heap: %u bytes, free PSRAM: %u bytes\n",
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+
+  WiFiClientSecure client;
+  client.setInsecure();   // no certificate check, for learning only
+
+  HTTPClient http;
+  http.begin(client, UPLOAD_URL);
+  http.setTimeout(20000);
+  http.addHeader("Content-Type", "image/jpeg");
+  http.addHeader("X-Api-Key", API_KEY);
+
+  int code = http.POST(fb->buf, fb->len);
+  Serial.printf("Upload response: %d\n", code);
+  if (code == 200) {
+    String uploadedImageURL = http.getString();
+    Serial.println(uploadedImageURL);
+    Blynk.setProperty(SECURITY_CAMERA_IMAGE_VPIN, "url", galleryIndexToReplace, uploadedImageURL);
+    Blynk.setProperty(MOST_RECENT_IMAGE_VPIN, "url", 0, uploadedImageURL);
+    if (galleryIndexToReplace >= galleryLength - 1) {
+      galleryIndexToReplace = 0;
+    }
+    else {
+      galleryIndexToReplace = galleryIndexToReplace + 1;
+    }
+    prefs.putInt("galleryIndex", galleryIndexToReplace);
+
+    u8x8.clear();
+    u8x8.setCursor(2, 4);
+    u8x8.println("Camera Ready!");
+  }
+  http.end();
+  return code == 200;
+}
+
+// Switches to a larger size, captures, uploads, then switches back to the smaller frame size. 
+void takePhoto() {
+  if (!cameraReady) {
+    Serial.println("Camera not ready");
+    return;
+  }
+  sensor_t *s = esp_camera_sensor_get();
+  if (!s) {
+    Serial.println("No sensor object");
+    return;
+  }
+
+  // Toggle the dashboard widgets and the LED.
+  digitalWrite(LED_PIN, HIGH);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, true);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, true);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", true);
+
+  tone(BUZZER_PIN, 500);
+
+  s->set_framesize(s, FRAMESIZE_UXGA);
+  delay(200);
+
+  noTone(BUZZER_PIN);
+
+  // Discard stale frames left over from the old resolution
+  for (int i = 0; i < 2; i++) {
+    camera_fb_t *old = esp_camera_fb_get();
+    if (old) esp_camera_fb_return(old);
+  }
+
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) {
+    Serial.println("Capture failed");
+  } else {
+    Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
+    u8x8.clear();
+    u8x8.setCursor(4, 3);
+    u8x8.println("Uploading");
+    u8x8.setCursor(4, 4);
+    u8x8.println("Photo...");
+    uploadFrame(fb);
+    esp_camera_fb_return(fb);   // always return the buffer
+  }
+
+  s->set_framesize(s, FRAMESIZE_QVGA);
+
+  // Toggle the dashboard widgets and the LED.
+  digitalWrite(LED_PIN, LOW);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
+  lastPhotoUploaded = millis();
+}
+
+
