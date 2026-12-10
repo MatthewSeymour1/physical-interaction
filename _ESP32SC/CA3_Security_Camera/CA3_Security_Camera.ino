@@ -1,8 +1,5 @@
-#define BLYNK_TEMPLATE_ID   "TMPL4Sf_QP176"
-#define BLYNK_TEMPLATE_NAME "Security Camera"
-#define BLYNK_AUTH_TOKEN    "ukbYzm1ccR76Twx5MPHn2LaaxBD2VoHp"
 #define BLYNK_PRINT Serial
-
+#include <secrets.h>
 #include <Arduino.h>
 #include "esp_camera.h"
 #include <WiFi.h>
@@ -11,23 +8,19 @@
 #include <WiFiClientSecure.h>
 #include "board_config.h"
 #include <Preferences.h>
+#include <U8x8lib.h>
+#include <Wire.h>
 
-// CHANGE: your Wi-Fi details (2.4 GHz only)
-const char *ssid = "ms";
-const char *password = "matthews";
+U8X8_SSD1306_128X64_NONAME_HW_I2C u8x8(/* reset=*/ U8X8_PIN_NONE, /* clock=*/ SCL, /* data=*/ SDA );   // OLEDs without Reset of the Display
 
-// CHANGE: your server address and the key set in server.py
-const char *uploadUrl = "https://matthewseymour.pythonanywhere.com/upload";
-const char *apiKey = "matthew-api-key";
-
-#define BUTTON_PIN 1   // D0 on the XIAO ESP32S3
+// define BUTTON_PIN 1   // D0 on the XIAO ESP32S3
 const int SECURITY_CAMERA_IMAGE_VPIN = V6;
 const int MOST_RECENT_IMAGE_VPIN = V7;
 const int CAMERA_BUTTON_VPIN = V0;
 const int LED_WIDGET_VPIN = V1;
-const int LED_PIN = 5;
+const int LED_PIN = 4;
+const int BUTTON_PIN = 1;
 const int PIR_PIN = 3;
-int pirValue = LOW;
 const unsigned long buttonDebounceDelay = 50;
 int lastButtonReading = HIGH;
 int buttonValue = HIGH;
@@ -72,10 +65,10 @@ bool uploadFrame(camera_fb_t *fb) {
   client.setInsecure();   // no certificate check, for learning only
 
   HTTPClient http;
-  http.begin(client, uploadUrl);
+  http.begin(client, UPLOAD_URL);
   http.setTimeout(20000);
   http.addHeader("Content-Type", "image/jpeg");
-  http.addHeader("X-Api-Key", apiKey);
+  http.addHeader("X-Api-Key", API_KEY);
 
   int code = http.POST(fb->buf, fb->len);
   Serial.printf("Upload response: %d\n", code);
@@ -128,6 +121,11 @@ void takePhoto() {
     Serial.println("Capture failed");
   } else {
     Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
+    u8x8.clear();
+    u8x8.setCursor(4, 3);
+    u8x8.println("Uploading");
+    u8x8.setCursor(4, 4);
+    u8x8.println("Photo...");
     uploadFrame(fb);
     esp_camera_fb_return(fb);   // always return the buffer
   }
@@ -148,6 +146,10 @@ void setup() {
   Serial.println();
   prefs.begin("camera", false);
   galleryIndexToReplace = prefs.getInt("galleryIndex", 0);
+
+  u8x8.begin();
+  u8x8.setFlipMode(1);   // Enable (1) and disbale (0) 180 degree rotation of the display content
+  u8x8.setFont(u8x8_font_chroma48medium8_r);
 
   pinMode(LED_PIN, OUTPUT);
   pinMode(PIR_PIN, INPUT);
@@ -210,20 +212,43 @@ void setup() {
     s->set_framesize(s, FRAMESIZE_QVGA); // Smaller frame size while idle, to reduce heat. 
   }
 
-  WiFi.begin(ssid, password);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   WiFi.setSleep(false);
 
   Serial.print("WiFi connecting");
+  u8x8.setCursor(6, 3);
+  u8x8.println("WiFi");
+  u8x8.setCursor(2, 4);
+  u8x8.println("connecting");
   while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+    // delay(500);
+    // Serial.print(".");
+    delay(300);
+    u8x8.setCursor(2, 4);
+    u8x8.println("connecting   ");
+    delay(300);
+    u8x8.setCursor(2, 4);
+    u8x8.println("connecting.  ");
+    delay(300);
+    u8x8.setCursor(2, 4);
+    u8x8.println("connecting.. ");
+    delay(300);
+    u8x8.setCursor(2, 4);
+    u8x8.println("connecting...");
   }
-  Serial.println("");
-  Serial.println("WiFi connected");
+
+  u8x8.clear();
+  u8x8.setCursor(6, 3);
+  u8x8.println("WiFi");
+  u8x8.setCursor(3, 4);
+  u8x8.println("Connected!");
+
   Blynk.config(BLYNK_AUTH_TOKEN);
   Blynk.connect();
 
-  Serial.println("Camera Ready! Press the button on D0 to capture and upload a photo");
+  u8x8.clear();
+  u8x8.setCursor(2, 4);
+  u8x8.println("Camera Ready!");
 }
 
 void loop() {
@@ -233,7 +258,7 @@ void loop() {
   }
   Blynk.run();
 
-  pirValue = digitalRead(PIR_PIN);
+  int pirValue = digitalRead(PIR_PIN);
 
   // Debounced button handling
   int buttonReading = digitalRead(BUTTON_PIN);
@@ -249,6 +274,11 @@ void loop() {
     }
   }
   else if (pirValue && millis() - lastPhotoUploaded > uploadCooldown) {
+    u8x8.clear();
+    u8x8.setCursor(4, 3);
+    u8x8.println("Movement");
+    u8x8.setCursor(4, 4);
+    u8x8.println("Detected!");
     takePhoto();
     Blynk.logEvent("movement_detected_uploaded_photo");
   }
