@@ -27,11 +27,13 @@ const int BUZZER_PIN = 4;
 
 const unsigned long buttonDebounceDelay = 50;
 const unsigned long uploadCooldown = 2000;
+unsigned long lastConnectToBlynkAttempt = 0;
 unsigned long lastButtonChange = 0;
 unsigned long lastPhotoUploaded = 0;
 int lastButtonReading = HIGH;
 int buttonValue = HIGH;
 int galleryIndexToReplace = 0;
+int successiveFailedCaptures = 0;
 const int galleryLength = 20;
 bool cameraReady = false;
 
@@ -42,8 +44,9 @@ void setup() {
   prefs.begin("camera", false);
   galleryIndexToReplace = prefs.getInt("galleryIndex", 0); // Checks the permanent memory for the value of galleryIndex, and if it isn't there, it defaults to 0. 
 
+  // Starts the OLED screen. 
   u8x8.begin();
-  u8x8.setFlipMode(1);   // Enable (1) and disbale (0) 180 degree rotation of the display content
+  u8x8.setFlipMode(1); // Enable (1) and disbale (0) 180 degree rotation of the display content
   u8x8.setFont(u8x8_font_chroma48medium8_r);
 
   pinMode(LED_PIN, OUTPUT);
@@ -62,7 +65,6 @@ void setup() {
   else {
     displayOledMessage("Camera Error", "");
   }
-
 }
 
 void loop() {
@@ -80,7 +82,13 @@ void loop() {
     displayOledMessage("Camera Ready!", "");
     return;
   }
-  Blynk.run();
+  if (Blynk.connected()) {
+    Blynk.run();
+  }
+  else if (millis() - lastConnectToBlynkAttempt > 30000) { // If tries to connect to Blynk every 30 seconds. 
+    lastConnectToBlynkAttempt = millis();
+    Blynk.connect(5000); // times out after 5 seconds of trying to connect. 
+  }
 
   int pirValue = digitalRead(PIR_PIN);
 
@@ -209,12 +217,71 @@ BLYNK_WRITE(V0) { // V0 is CAMERA_BUTTON_VPIN
   }
 }
 
-// This code runs when it connects to Blynk, it resets the Blynk dashboard values as well as the LED. 
+// This code runs upon connecting to Blynk, it resets the Blynk dashboard values as well as the LED. 
 BLYNK_CONNECTED() {
   digitalWrite(LED_PIN, LOW);
   Blynk.virtualWrite(LED_WIDGET_VPIN, false);
   Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
   Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
+}
+
+// Switches to a larger size, captures, uploads, then switches back to the smaller frame size. 
+void takePhoto() {
+  if (!cameraReady) {
+    Serial.println("Camera not ready");
+    return;
+  }
+  sensor_t *s = esp_camera_sensor_get();
+  if (!s) {
+    Serial.println("No sensor object");
+    return;
+  }
+
+  // Toggle the dashboard widgets, LED, and buzzer. 
+  digitalWrite(LED_PIN, HIGH);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, true);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, true);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", true);
+  tone(BUZZER_PIN, 500);
+
+  s->set_framesize(s, psramFound() ? FRAMESIZE_UXGA : FRAMESIZE_SVGA);
+  delay(200);
+
+  noTone(BUZZER_PIN);
+
+  // Discard stale frames left over from the old resolution
+  for (int i = 0; i < 2; i++) {
+    camera_fb_t *old = esp_camera_fb_get();
+    if (old) esp_camera_fb_return(old);
+  }
+
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) {
+    successiveFailedCaptures = successiveFailedCaptures + 1;
+    if (successiveFailedCaptures >= 5) {
+      cameraReady = false;
+    }
+    Serial.println("Capture failed");
+    displayOledMessage("Capture", "failed");
+  } else {
+    successiveFailedCaptures = 0;
+    Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
+    displayOledMessage("Uploading", "Photo...");
+    uploadFrame(fb); // Upload the photo. 
+    esp_camera_fb_return(fb); // Always return the buffer. 
+  }
+
+  s->set_framesize(s, FRAMESIZE_QVGA);
+
+  // Toggle the dashboard widgets and the LED.
+  digitalWrite(LED_PIN, LOW);
+  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
+  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
+  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
+
+  delay(1000); // Gives time for the user to read the OLED message that shows if the photo was uploaded successfully or not before it is overwritten. 
+  lastPhotoUploaded = millis();
+  displayOledMessage("Camera Ready!", "");
 }
 
 // Sends one JPEG frame to the server. Returns true on HTTP 200.
@@ -260,57 +327,11 @@ bool uploadFrame(camera_fb_t *fb) {
   return code == 200;
 }
 
-// Switches to a larger size, captures, uploads, then switches back to the smaller frame size. 
-void takePhoto() {
-  if (!cameraReady) {
-    Serial.println("Camera not ready");
-    return;
-  }
-  sensor_t *s = esp_camera_sensor_get();
-  if (!s) {
-    Serial.println("No sensor object");
-    return;
-  }
 
-  // Toggle the dashboard widgets and the LED.
-  digitalWrite(LED_PIN, HIGH);
-  Blynk.virtualWrite(LED_WIDGET_VPIN, true);
-  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, true);
-  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", true);
 
-  tone(BUZZER_PIN, 500);
 
-  s->set_framesize(s, FRAMESIZE_UXGA);
-  delay(200);
 
-  noTone(BUZZER_PIN);
 
-  // Discard stale frames left over from the old resolution
-  for (int i = 0; i < 2; i++) {
-    camera_fb_t *old = esp_camera_fb_get();
-    if (old) esp_camera_fb_return(old);
-  }
 
-  camera_fb_t *fb = esp_camera_fb_get();
-  if (!fb) {
-    Serial.println("Capture failed");
-    displayOledMessage("Capture", "failed");
-  } else {
-    Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
-    displayOledMessage("Uploading", "Photo...");
-    uploadFrame(fb);
-    esp_camera_fb_return(fb);   // always return the buffer
-  }
 
-  s->set_framesize(s, FRAMESIZE_QVGA);
 
-  // Toggle the dashboard widgets and the LED.
-  digitalWrite(LED_PIN, LOW);
-  Blynk.virtualWrite(LED_WIDGET_VPIN, false);
-  Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
-  Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
-
-  delay(1000); // Gives time for the user to read the OLED message that shows if the photo was uploaded successfully or not before it is overwritten. 
-  lastPhotoUploaded = millis();
-  displayOledMessage("Camera Ready!", "");
-}
