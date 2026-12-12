@@ -40,7 +40,7 @@ void setup() {
   Serial.setDebugOutput(true);
   Serial.println();
   prefs.begin("camera", false);
-  galleryIndexToReplace = prefs.getInt("galleryIndex", 0);
+  galleryIndexToReplace = prefs.getInt("galleryIndex", 0); // Checks the permanent memory for the value of galleryIndex, and if it isn't there, it defaults to 0. 
 
   u8x8.begin();
   u8x8.setFlipMode(1);   // Enable (1) and disbale (0) 180 degree rotation of the display content
@@ -50,105 +50,34 @@ void setup() {
   pinMode(PIR_PIN, INPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
 
-  camera_config_t config;
-  config.ledc_channel = LEDC_CHANNEL_0;
-  config.ledc_timer = LEDC_TIMER_0;
-  config.pin_d0 = Y2_GPIO_NUM;
-  config.pin_d1 = Y3_GPIO_NUM;
-  config.pin_d2 = Y4_GPIO_NUM;
-  config.pin_d3 = Y5_GPIO_NUM;
-  config.pin_d4 = Y6_GPIO_NUM;
-  config.pin_d5 = Y7_GPIO_NUM;
-  config.pin_d6 = Y8_GPIO_NUM;
-  config.pin_d7 = Y9_GPIO_NUM;
-  config.pin_xclk = XCLK_GPIO_NUM;
-  config.pin_pclk = PCLK_GPIO_NUM;
-  config.pin_vsync = VSYNC_GPIO_NUM;
-  config.pin_href = HREF_GPIO_NUM;
-  config.pin_sccb_sda = SIOD_GPIO_NUM;
-  config.pin_sccb_scl = SIOC_GPIO_NUM;
-  config.pin_pwdn = PWDN_GPIO_NUM;
-  config.pin_reset = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 20000000;
-  config.frame_size = FRAMESIZE_UXGA;
-  config.pixel_format = PIXFORMAT_JPEG;
-  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
-  config.fb_location = CAMERA_FB_IN_PSRAM;
-  config.jpeg_quality = 12;
-  config.fb_count = 1;
+  cameraReady = setupCamera();
 
-  // With PSRAM, use higher JPEG quality and two frame buffers
-  if (psramFound()) {
-    config.jpeg_quality = 10;
-    config.fb_count = 2;
-    config.grab_mode = CAMERA_GRAB_LATEST;
-  } else {
-    Serial.println("PSRAM not found: set Tools, PSRAM, OPI PSRAM");
-    config.frame_size = FRAMESIZE_SVGA;
-    config.fb_location = CAMERA_FB_IN_DRAM;
-  }
-
-  esp_err_t err = esp_camera_init(&config);
-  if (err != ESP_OK) {
-    Serial.printf("Camera init failed with error 0x%x\n", err);
-    return;
-  }
-  cameraReady = true;
-
-  sensor_t *s = esp_camera_sensor_get();
-  if (s) {
-    Serial.printf("Sensor PID: 0x%x\n", s->id.PID);
-    // The OV3660 starts flipped vertically and slightly oversaturated
-    if (s->id.PID == OV3660_PID) {
-      s->set_vflip(s, 1);
-      s->set_brightness(s, 1);
-      s->set_saturation(s, -2);
-    }
-    s->set_framesize(s, FRAMESIZE_QVGA); // Smaller frame size while idle, to reduce heat. 
-  }
-
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  WiFi.setSleep(false);
-
-  Serial.print("WiFi connecting");
-  u8x8.setCursor(6, 3);
-  u8x8.println("WiFi");
-  u8x8.setCursor(2, 4);
-  u8x8.println("connecting");
-  while (WiFi.status() != WL_CONNECTED) {
-    // delay(500);
-    // Serial.print(".");
-    delay(300);
-    u8x8.setCursor(2, 4);
-    u8x8.println("connecting   ");
-    delay(300);
-    u8x8.setCursor(2, 4);
-    u8x8.println("connecting.  ");
-    delay(300);
-    u8x8.setCursor(2, 4);
-    u8x8.println("connecting.. ");
-    delay(300);
-    u8x8.setCursor(2, 4);
-    u8x8.println("connecting...");
-  }
-
-  u8x8.clear();
-  u8x8.setCursor(6, 3);
-  u8x8.println("WiFi");
-  u8x8.setCursor(3, 4);
-  u8x8.println("Connected!");
+  connectWifi();
 
   Blynk.config(BLYNK_AUTH_TOKEN);
   Blynk.connect();
+  if (cameraReady) {
+    displayOledMessage("Camera Ready!", "");
+  }
+  else {
+    displayOledMessage("Camera Error", "");
+  }
 
-  u8x8.clear();
-  u8x8.setCursor(2, 4);
-  u8x8.println("Camera Ready!");
 }
 
 void loop() {
   if (!cameraReady) {
-    delay(1000);
+    displayOledMessage("Camera Error", "");
+    delay(5000);
+    cameraReady = setupCamera();
+    if (cameraReady) {
+      displayOledMessage("Camera Ready!", "");
+    }
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    connectWifi();
+    displayOledMessage("Camera Ready!", "");
     return;
   }
   Blynk.run();
@@ -169,17 +98,107 @@ void loop() {
     }
   }
   else if (pirValue && millis() - lastPhotoUploaded > uploadCooldown) {
-    u8x8.clear();
-    u8x8.setCursor(4, 3);
-    u8x8.println("Movement");
-    u8x8.setCursor(4, 4);
-    u8x8.println("Detected!");
+    displayOledMessage("Movement", "Detected!");
     takePhoto();
-    Blynk.logEvent("movement_detected_uploaded_photo");
+    Blynk.logEvent("movement_detected_uploaded_photo"); // Sends notification to user's phone. 
   }
-  delay(5);
 }
 
+void displayOledMessage(String topLine, String bottomLine) {
+  u8x8.clear();
+  u8x8.setCursor((16 - topLine.length()) / 2, 3); // Automatically centers the text. 
+  u8x8.print(topLine);
+  u8x8.setCursor((16 - bottomLine.length()) / 2, 4);
+  u8x8.print(bottomLine);
+}
+
+bool setupCamera() {
+  // Pin mapping
+  camera_config_t config;
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer = LEDC_TIMER_0;
+  config.pin_d0 = Y2_GPIO_NUM;
+  config.pin_d1 = Y3_GPIO_NUM;
+  config.pin_d2 = Y4_GPIO_NUM;
+  config.pin_d3 = Y5_GPIO_NUM;
+  config.pin_d4 = Y6_GPIO_NUM;
+  config.pin_d5 = Y7_GPIO_NUM;
+  config.pin_d6 = Y8_GPIO_NUM;
+  config.pin_d7 = Y9_GPIO_NUM;
+  config.pin_xclk = XCLK_GPIO_NUM;
+  config.pin_pclk = PCLK_GPIO_NUM;
+  config.pin_vsync = VSYNC_GPIO_NUM;
+  config.pin_href = HREF_GPIO_NUM;
+  config.pin_sccb_sda = SIOD_GPIO_NUM;
+  config.pin_sccb_scl = SIOC_GPIO_NUM;
+  config.pin_pwdn = PWDN_GPIO_NUM;
+  config.pin_reset = RESET_GPIO_NUM;
+  // Image settings
+  config.xclk_freq_hz = 20000000;
+  config.frame_size = FRAMESIZE_UXGA;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+  config.fb_location = CAMERA_FB_IN_PSRAM;
+  config.jpeg_quality = 12;
+  config.fb_count = 1;
+
+  // Checks if PSRAM is enabled. 
+  // With PSRAM, use higher JPEG quality and two frame buffers
+  if (psramFound()) {
+    config.jpeg_quality = 10;
+    config.fb_count = 2;
+    config.grab_mode = CAMERA_GRAB_LATEST;
+  } else {
+    Serial.println("PSRAM not found: set Tools, PSRAM, OPI PSRAM");
+    config.frame_size = FRAMESIZE_SVGA;
+    config.fb_location = CAMERA_FB_IN_DRAM;
+  }
+
+  // Tries to start the camera
+  esp_err_t err = esp_camera_init(&config);
+  if (err != ESP_OK) {
+    Serial.printf("Camera init failed with error 0x%x\n", err);
+    return false;
+  }
+
+  // creates a variable that points to the camera so that the camera's settings can be changed. 
+  sensor_t *s = esp_camera_sensor_get();
+  if (s) { // Checks that the camera exists. 
+    Serial.printf("Sensor PID: 0x%x\n", s->id.PID);
+    // The OV3660 starts flipped vertically and slightly oversaturated
+    if (s->id.PID == OV3660_PID) {
+      s->set_vflip(s, 1);
+      s->set_brightness(s, 1);
+      s->set_saturation(s, -2);
+    }
+    s->set_framesize(s, FRAMESIZE_QVGA); // Smaller frame size while idle, to reduce heat. 
+  }
+  return true;
+}
+
+void connectWifi() {
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.setSleep(false);
+
+  Serial.print("WiFi connecting");
+  String connectingArray[] = {"connecting   ", "connecting.  ", "connecting.. ", "connecting..."};
+  int connectingArrayIndex = 0;
+
+  while (WiFi.status() != WL_CONNECTED) {
+    displayOledMessage("WiFi", connectingArray[connectingArrayIndex]);
+    Serial.print(".");
+    if (connectingArrayIndex >= 3) {
+      connectingArrayIndex = 0;
+    }
+    else {
+      connectingArrayIndex = connectingArrayIndex + 1;
+    }
+    delay(300);
+  }
+  displayOledMessage("WiFi", "Connected!");
+}
+
+// This code runs when the button on the Blynk dashboard is pressed. 
 BLYNK_WRITE(V0) { // V0 is CAMERA_BUTTON_VPIN
   bool blynkButtonValue = param.asInt();
   if (blynkButtonValue && millis() - lastPhotoUploaded > uploadCooldown) {
@@ -190,6 +209,7 @@ BLYNK_WRITE(V0) { // V0 is CAMERA_BUTTON_VPIN
   }
 }
 
+// This code runs when it connects to Blynk, it resets the Blynk dashboard values as well as the LED. 
 BLYNK_CONNECTED() {
   digitalWrite(LED_PIN, LOW);
   Blynk.virtualWrite(LED_WIDGET_VPIN, false);
@@ -231,9 +251,10 @@ bool uploadFrame(camera_fb_t *fb) {
     }
     prefs.putInt("galleryIndex", galleryIndexToReplace);
 
-    u8x8.clear();
-    u8x8.setCursor(2, 4);
-    u8x8.println("Camera Ready!");
+    displayOledMessage("Photo", "Uploaded!");
+  }
+  else {
+    displayOledMessage("Upload", "Failed");
   }
   http.end();
   return code == 200;
@@ -273,13 +294,10 @@ void takePhoto() {
   camera_fb_t *fb = esp_camera_fb_get();
   if (!fb) {
     Serial.println("Capture failed");
+    displayOledMessage("Capture", "failed");
   } else {
     Serial.printf("Captured %ux%u, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
-    u8x8.clear();
-    u8x8.setCursor(4, 3);
-    u8x8.println("Uploading");
-    u8x8.setCursor(4, 4);
-    u8x8.println("Photo...");
+    displayOledMessage("Uploading", "Photo...");
     uploadFrame(fb);
     esp_camera_fb_return(fb);   // always return the buffer
   }
@@ -291,7 +309,8 @@ void takePhoto() {
   Blynk.virtualWrite(LED_WIDGET_VPIN, false);
   Blynk.virtualWrite(CAMERA_BUTTON_VPIN, false);
   Blynk.setProperty(CAMERA_BUTTON_VPIN, "isDisabled", false);
+
+  delay(1000); // Gives time for the user to read the OLED message that shows if the photo was uploaded successfully or not before it is overwritten. 
   lastPhotoUploaded = millis();
+  displayOledMessage("Camera Ready!", "");
 }
-
-
