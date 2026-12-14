@@ -2,6 +2,13 @@
 
 A security camera built on the XIAO ESP32-S3 Sense. A PIR sensor (or a button, or the Blynk dashboard) triggers the camera to take a picture. The picture is uploaded to a PythonAnywhere website, and its URL is shown on a Blynk dashboard. The Blynk mobile app also sends an alert to the user's phone. The expansion board's OLED screen shows the status of the system.
 
+This project is a security camera built using the ESP32-S3 microcontroller, an onboard camera, and the Seeed Studio expansion board. A PIR sensor detects movement, which triggers a buzzer, an LED, and the camera which takes a picture that is then uploaded to a PythonAnywhere website where they are hosted. 
+
+The device connects to a Blynk dashboard which is used to remotely monitor the status of the system. The dashboard displays the hosted photos, and has a button that remotely triggers the device to take a picture, upload it, and display it on the dashboard. In addition to the dashboard in the browser, the Blynk mobile app is also used to send alerts to the user's phone when the device detects movement and uploads a photo. There is a dashboard on the app too which lets the user see the photo that was uploaded that caused the alert. 
+
+The Seeed Studio expansion board's built-in OLED screen is used to convey the status of the system locally. The device connects over Wi-Fi so that it can upload the pictures to the PythonAnywhere website, as well as communicate with Blynk. 
+
+
 ## Hardware
 
 | Item                       | Quantity | Notes                                                                                                      |
@@ -138,4 +145,4 @@ Once the device successfully connects to the Wi-Fi network, the OLED screen will
 
 ## Link to Demostration Video
 
-[Demonstration Video]()
+[Demonstration Video](https://iadt-my.sharepoint.com/:v:/r/personal/n00233944_iadt_ie/_layouts/15/stream.aspx?id=%2Fpersonal%2Fn00233944_iadt_ie%2FDocuments%2FPhysical_Interaction_CA3_Demo.mp4&nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJTdHJlYW1XZWJBcHAiLCJyZWZlcnJhbFZpZXciOiJTaGFyZURpYWxvZy1MaW5rIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXcifX0%3D&share=cQourlgDqh62TIx0uPdmDx12EgUDN1uc37VJnfrJHUiJrExkmg)
